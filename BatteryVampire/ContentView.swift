@@ -1,24 +1,16 @@
-//
-//  ContentView.swift
-//  BatteryVampire
-//
-//  Created by alon AVIEL on 19/12/2026.
-//
-
 import SwiftUI
 
 struct ContentView: View {
     var body: some View {
-        VStack {
-            Image(systemName: "globe")
-                .imageScale(.large)
-                .foregroundStyle(.tint)
-            Text("Hello, world!")
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Battery Vampire").font(.headline)
+            Text("Looking for vampires…").foregroundStyle(.secondary)
+            Divider()
+            Button("Quit Battery Vampire") {
+                NSApplication.shared.terminate(nil)
+            }
         }
         .padding()
+        .frame(width: 280)
     }
-}
-
-#Preview {
-    ContentView()
 }
