@@ -23,12 +23,15 @@ checked by hand, and ideas to improve testing later. Keep it updated when featur
 
 | Reads the Mac (hard to test) | Pure logic (tested) |
 |---|---|
-| `BatteryInfo.read()` (IOKit) | `BatteryInfo.parse(_:)` |
+| `BatteryInfo.read()` (IOKit) | `BatteryInfo.parse(_:)`, `batteryWatts(voltageMV:amperageMA:)`, `systemLoadWatts(milliwatts:)` |
 | `UsageHistory.topApps(lastHours:)` | `UsageHistory.summarize(_:fullBatteryJoules:)` |
 | `UsageHistory.batteryDrop(lastHours:)` | `UsageHistory.batteryDrop(in:)`, `UsageHistory.drainRate(in:minMinutes:)` |
 | `UsageHistory.removeOldSamples()` | `UsageHistory.removingOld(_:now:)` |
 | `MenuBarIcon.update()` | `MenuBarIcon.shouldWarn(_:)` |
 | `ContentView.refresh()` | `ContentView.appsToShow(_:)`, `dropText(drop:hours:)`, `updatedText(since:now:)` |
+| `BatteryHealth.read()` (IOKit) | `BatteryHealth.parse(_:)`, `healthPercent(maxMAh:designMAh:)`, `celsius(centiCelsius:)` |
+| `HealthCard` (the view) | `HealthLevel.from(healthPercent:)`, `HealthCard.percentText(_:)`, `temperatureText(_:)`, `facts(_:)` |
+| `PowerCard` (the view, Swift Charts) | `PowerLevel.from(watts:fullBatteryWh:)`, `PowerCard.wattsText(_:)`, `sentence(...)`, `timeLeftText(hours:)`, `sparklinePoints(...)` |
 | — | `Explainer.sentence(...)`, `Explainer.percentText(_:)` |
 | — | `Explainer.tip(...)`, `Explainer.idleTip(...)`, `Explainer.batteryTip(history:)` |
 | `AppQuitter.isSafeToQuit(NSRunningApplication)` | `AppQuitter.isSafeToQuit(Candidate, myPID:myBundleID:myUID:)` |
@@ -39,7 +42,7 @@ checked by hand, and ideas to improve testing later. Keep it updated when featur
 - Tests read limits from `Thresholds.swift` (not hard-coded numbers), so tuning a
   threshold should not break them.
 
-## Automated tests (61 tests)
+## Automated tests (90 tests)
 
 ### `BatteryInfoTests.swift` — reading the battery
 - Apple Silicon format: `MaxCapacity` is 100 (a percent), real mAh is in `BatteryData.AppleRawMaxCapacity`.
@@ -47,7 +50,27 @@ checked by hand, and ideas to improve testing later. Keep it updated when featur
 - Intel format: mAh directly in `MaxCapacity` / `CurrentCapacity`; charging + plugged in flags.
 - No battery (desktop Mac) and empty data → `nil`, no crash.
 - Missing voltage → `nil`.
-- Real battery on this Mac: full energy between 20 and 200 Wh, % between 0 and 100 (skipped on desktops).
+- Real battery on this Mac: full energy between 20 and 200 Wh, % between 0 and 100, watts (if known)
+  between 0 and 500 (skipped on desktops).
+- **Live watts:** mV × mA ÷ 1,000,000 = W (12000 mV × −1000 mA → 12 W). Only a draining battery
+  (negative amperage) gives watts; charging, 0 mA or impossible values (500 W+) → `nil`.
+- The amperage that ioreg shows as `18446744073709550670` is read as −946 mA, not a giant number.
+- `InstantAmperage` is used before `Amperage`.
+- Plugged in: watts come only from `PowerTelemetryData` → `SystemLoad` (mW ÷ 1000), never from the
+  battery current. Missing telemetry or `SystemLoad` = 0 → `nil` (show nothing).
+
+### `BatteryHealthTests.swift` — battery health row
+- Health % = real max capacity (mAh) ÷ design capacity (mAh) × 100: 4000 / 5000 → 80%,
+  6083 / 6249 → 97.3%. Never more than 100% (a new battery can hold a bit more than designed).
+- Apple Silicon: `MaxCapacity` = 100 is a percent and is NOT used; `BatteryData.AppleRawMaxCapacity` is.
+  Intel: `MaxCapacity` in mAh is used.
+- No battery, or missing design / max capacity → `nil` (the whole section is hidden).
+- Temperature: hundredths of a degree → °C (3050 → 30.5 °C, shown as "31 °C"); impossible values → `nil`.
+- Labels at the limits in `Thresholds.swift` (`goodMinHealthPercent`, `fairMinHealthPercent`):
+  Good / Fair / Replace soon. The label uses the rounded % the user sees (79.6% shows "80%" → Good).
+- Sentences, condition text (`BatteryHealthCondition`, or "Service recommended" on a permanent failure flag).
+- Details grid leaves out facts the Mac doesn't report (no "0 °C").
+- Real battery on this Mac: health between 20% and 100% (skipped on desktops).
 
 ### `UsageHistoryTests.swift` — history math
 - Battery % = app energy ÷ full battery energy × 100.
@@ -56,7 +79,8 @@ checked by hand, and ideas to improve testing later. Keep it updated when featur
 - No battery → 0%, no crash.
 - Battery drop: adds up drops between battery samples; **ignores time on the charger**; never negative;
   `nil` without battery samples or with old samples that have no battery %.
-- Old `history.json` files (without `batteryPercent`) still load.
+- Old `history.json` files (without `batteryPercent` or `watts`) still load.
+- `watts` is saved in each sample and survives save + load.
 - Samples older than 6 hours are deleted; newer ones are kept.
 
 ### `ExplainerTests.swift` — sentences
@@ -73,6 +97,19 @@ checked by hand, and ideas to improve testing later. Keep it updated when featur
 - Warning icon only when background battery use is above `warningBackgroundBatteryPercent`;
   heavy foreground use alone does not warn.
 - "Battery dropped 7% in the last hour" / "less than 1%" text.
+
+### `PowerCardTests.swift` — the power card at the top of the popup
+- Label: Calm / Busy / Draining fast just below and above the limits in `Thresholds.swift`
+  (`calmMaxBatteryPercentPerHour`, `drainingFastMinBatteryPercentPerHour`).
+- Limits are **scaled to the battery size**: the same watts are "Calm" on a 100 Wh battery,
+  "Busy" on 50 Wh and "Draining fast" on 20 Wh. Battery size 0 → no crash.
+- Big number: whole watts, rounded (8.4 → 8, 8.5 → 9), "<1" below 0.5 W.
+- Time left = energy left (Wh) ÷ watts: 72 Wh at 8 W → "About 9 hours left at this rate";
+  "About 30 minutes…", "About 1 hour…" (never "60 minutes"), "Less than 5 minutes…",
+  "More than a day…". A negative energy left never gives a negative time.
+- Charging → "Charging"; plugged in but not charging (full, or paused at 80%) → "Plugged in".
+- Sparkline: only the last hour, samples without watts are skipped (not drawn as 0),
+  and the line ends with the reading taken right now.
 - "Updated just now / 1 min ago / 5 min ago / over an hour ago" text.
 
 ### `AppQuitterTests.swift` — quit safety (never quits anything)
@@ -109,7 +146,11 @@ checked by hand, and ideas to improve testing later. Keep it updated when featur
 ### Was it proven that the tests can fail?
 Yes. Once, the word "about" was changed to "around" on purpose: 5 tests failed, as expected.
 In step 7, root-owned apps were made quittable and an empty `[]` list was accepted on purpose:
-exactly the 2 matching tests failed. Do this kind of check again when adding important tests.
+exactly the 2 matching tests failed. For live watts, the battery math was changed on purpose to
+ignore the sign and divide by 1000 instead of 1,000,000: 3 watts tests failed.
+For battery health, the temperature was divided by 10 instead of 100 on purpose: the 2 temperature
+tests failed.
+Do this kind of check again when adding important tests.
 
 ## Manual tests (not automated)
 
@@ -127,6 +168,54 @@ Run these before each release, and after changing the UI, the sampler or the qui
 - [ ] "real drop" shows a number after 2+ minutes on battery.
 - [ ] App energy % is **lower** than the real drop (the screen and macOS also use power). If app energy
       is much HIGHER than the real drop, something is wrong.
+
+### 2b. Live total power (the power card at the top of the popup)
+The number is read every 60 s (with each sample) and when the popup opens. It is not live between
+those moments, so compare right after opening the popup.
+- [ ] **On battery:** open the popup and, at the same time, run in Terminal:
+      `sudo powermetrics --samplers battery,cpu_power -i 5000 -n 3`
+      If it prints a battery discharge/power value, the popup should be within about ±2 W
+      (the Mac's use changes from second to second, so take a calm moment).
+      Note: "Combined Power (CPU + GPU + ANE)" is only the chip. It must be **lower** than the
+      popup number, because the screen, SSD, Wi-Fi etc. are not included.
+- [ ] Also compare with the **Raycast "Battery Drain"** extension (or `ioreg -rw0 -c AppleSmartBattery |
+      grep -E '"(Voltage|InstantAmperage)"'`: volts × amps). Numbers should be close.
+- [ ] Start something heavy (video export, Xcode build), reopen the popup → the watts go clearly up.
+- [ ] **Plugged in (Apple Silicon):** reopen the popup. The line should show a realistic number (not
+      the charging power of the battery). Compare with Raycast "Battery Drain" / `powermetrics`.
+      If there is no `PowerTelemetryData` → `SystemLoad`, the line must be **hidden** (not 0 W).
+- [ ] Charge from a low % (battery charging fast): the number should NOT jump to the 30–90 W the
+      charger delivers; it should stay close to the on-battery number for the same work.
+- [ ] `history.json` contains `"watts"` in new samples.
+
+**Card look and text:**
+- [ ] Fresh start: the card shows the big number and label, but no sparkline yet (needs 1 saved
+      sample + now). After a few minutes the sparkline appears on the right.
+- [ ] After an hour of mixed work: the sparkline is a smooth line in the label's color, no axes or labels,
+      and it goes up when you did something heavy.
+- [ ] Light work → green "Calm"; Xcode build or video export → yellow "Busy" or red "Draining fast"
+      (reopen the popup to see the new value).
+- [ ] On battery: "About N hours left at this rate". Roughly compare with the time in the macOS
+      battery menu (ours is "at this rate", so it moves more).
+- [ ] Charging → "Charging". Plugged in at 100% (or paused at 80%) → "Plugged in".
+- [ ] Light **and** Dark mode: rounded card with a soft background and thin border; the yellow "Busy"
+      label text is readable in Light mode.
+- [ ] A 3-digit number (100+ W) stays on one line next to "Draining fast".
+- [ ] Intel MacBook plugged in (no telemetry): no card at all, no "0 W".
+
+### 2c. Battery health (row near the bottom of the popup)
+Health is read only when the popup opens (it changes very slowly).
+- [ ] Open **System Settings → Battery → Battery Health (ⓘ)**. Compare "Maximum Capacity" with our %.
+      Note: macOS may round or use a slightly different capacity value, so ours can be a few % lower
+      (this Mac: macOS says 100%, ours says 97% = 6083 / 6249 mAh). A difference of 5% or more is a bug.
+- [ ] Cycle count matches `system_profiler SPPowerDataType | grep -i cycle`.
+- [ ] If the Mac reports temperature/condition, they look sensible (temperature roughly 20–45 °C).
+      Rows the Mac doesn't report are simply not shown. This M4 Max shows only "Cycles".
+- [ ] Label color: green "Good" (80%+), yellow "Fair" (60–79%), red "Replace soon" (below 60%).
+- [ ] Click the row → it opens smoothly (ring gauge, grid, one sentence) and the chevron turns.
+      Click again → it closes. The popup window grows/shrinks without jumping around.
+- [ ] Same card look as the power card, in **Light and Dark mode**.
+- [ ] Desktop Mac (no battery): no health row at all.
 
 ### 3. History (survives restart)
 - [ ] Run a few minutes, quit with "Quit Battery Vampire", start again.
@@ -173,12 +262,14 @@ Run these before each release, and after changing the UI, the sampler or the qui
 - [ ] No timer faster than 60 s (see the safety rules in `AGENTS.md`).
 
 ### 9. Real-world test (Plan step 6)
+- [ ] For the 1-week real-world test, set the DEBUG value to 1.0 too, so results are realistic.
+      (`minBatteryPercentToShow` in `Thresholds.swift` is 0.1 in DEBUG builds and 1.0 in release builds.)
 - [ ] Use the app on battery for about a week of normal work.
 - [ ] Write down: wrong or confusing sentences, apps that should (or shouldn't) be listed,
       false warning icons, wrong or annoying tips, crashes. Then tune `Thresholds.swift`.
 
 ### 10. Tips and the known-apps list (Plan step 7)
-**Automated first:** press **⌘U**. All 61 tests must pass. For step 7 this runs `KnownAppsTests`
+**Automated first:** press **⌘U**. All tests must pass. For step 7 this runs `KnownAppsTests`
 (JSON loading, fallback, matching, once-per-day check), `TipsTests` (idle tip, battery tip, one tip per
 app), the fake-app safety tests in `AppQuitterTests` and the 6-hour cleanup test in `UsageHistoryTests`.
 All of them use fake data: no download, no real history file, no apps quit.

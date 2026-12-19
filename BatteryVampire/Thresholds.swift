@@ -4,7 +4,14 @@ import Foundation
 /// "Battery %" always means a real share of a full battery.
 enum Thresholds {
     /// Show an app in the list only if it used at least this much battery (%) in the selected time range.
-    static let minBatteryPercentToShow: Double = 1
+    /// DEBUG builds (⌘R in Xcode) use a tiny limit, so apps show up quickly while testing.
+    /// Release builds use 1%, so real users only see apps that really matter.
+    /// For the 1-week real-world test, set the DEBUG value to 1.0 too (see TESTING.md).
+    #if DEBUG
+    static let minBatteryPercentToShow: Double = 0.1
+    #else
+    static let minBatteryPercentToShow: Double = 1.0
+    #endif
 
     /// Warning menu bar icon when one app used more than this much battery (%)
     /// in the last hour while in the background.
@@ -40,4 +47,14 @@ enum Thresholds {
     static let fastDrainMinUsualOnBatteryMinutes: Double = 60   // and this much before it, to know what's "usual"
     static let fastDrainFactor: Double = 1.5
     static let fastDrainMinPercentPerHour: Double = 10
+
+    /// Power card label, scaled to the battery size: watts ÷ full battery Wh × 100 = battery % per hour.
+    /// Below `calm…` = "Calm" (10+ hours), from `drainingFast…` = "Draining fast" (under 4 hours),
+    /// in between = "Busy". Example with a 70 Wh battery: Calm below 7 W, Draining fast from 17.5 W.
+    static let calmMaxBatteryPercentPerHour: Double = 10
+    static let drainingFastMinBatteryPercentPerHour: Double = 25
+
+    /// Battery health label: from `good…` = "Good", from `fair…` = "Fair", below that = "Replace soon".
+    static let goodMinHealthPercent: Double = 80
+    static let fairMinHealthPercent: Double = 60
 }

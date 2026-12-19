@@ -17,9 +17,11 @@ struct ContentView: View {
     @State private var rows: [VampireRow] = []
     @State private var isCollecting = true
     @State private var hasBattery = true
+    @State private var powerCard: PowerCard?
     @State private var dropText: String?
     @State private var batteryTip: String?
     @State private var updatedText = ""
+    @State private var health: BatteryHealth?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -35,6 +37,9 @@ struct ContentView: View {
                 .fixedSize()
             }
 
+            if let powerCard {
+                powerCard
+            }
             if let dropText {
                 Text(dropText).font(.callout).foregroundStyle(.secondary)
             }
@@ -56,6 +61,10 @@ struct ContentView: View {
                 }
             }
 
+            if let health {
+                HealthCard(health: health)
+            }
+
             Divider()
 
             HStack {
@@ -69,9 +78,9 @@ struct ContentView: View {
         .padding()
         .frame(width: 340)
         // Refresh when the popup opens (no timer).
-        .onAppear(perform: refresh)
+        .onAppear(perform: popupOpened)
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in
-            refresh()
+            popupOpened()
         }
         .onChange(of: hours) { refresh() }
     }
@@ -118,12 +127,29 @@ struct ContentView: View {
 
     // MARK: - Data
 
+    /// Battery health changes very slowly, so it is read only here, not on every refresh.
+    private func popupOpened() {
+        health = BatteryHealth.read()
+        refresh()
+    }
+
     private func refresh() {
         let history = UsageHistory.shared
         let battery = BatteryInfo.read()
         let fullBatteryJoules = battery?.fullEnergyJoules ?? 0
         let samples = history.samples(lastHours: hours)
         hasBattery = battery != nil
+        powerCard = battery.flatMap { battery in
+            battery.watts.map { watts in
+                PowerCard(watts: watts,
+                          level: .from(watts: watts, fullBatteryWh: battery.fullEnergyWh),
+                          sentence: PowerCard.sentence(watts: watts, remainingWh: battery.remainingWh,
+                                                       isCharging: battery.isCharging,
+                                                       isPluggedIn: battery.isPluggedIn),
+                          points: PowerCard.sparklinePoints(samples: history.samples, now: Date(),
+                                                            currentWatts: watts))
+            }
+        }
         isCollecting = samples.count < Thresholds.minimumSamples
         KnownApps.shared.updateIfNeeded()  // downloads at most once per day
 
@@ -161,7 +187,6 @@ struct ContentView: View {
         let amount = drop < 1 ? "less than 1%" : "\(Int(drop.rounded()))%"
         return "Battery dropped \(amount) \(period)"
     }
-
     private static func icon(for app: AppSummary) -> NSImage {
         if let bundleID = app.bundleID {
             if let icon = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first?.icon {

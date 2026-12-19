@@ -82,5 +82,18 @@ struct UsageHistoryTests {
         let samples = try decoder.decode([HistorySample].self, from: Data(json.utf8))
         #expect(samples.count == 1)
         #expect(samples[0].batteryPercent == nil)
+        #expect(samples[0].watts == nil)
+    }
+
+    /// Watts are saved with each sample and survive a save + load.
+    @Test func wattsAreSavedInHistory() throws {
+        let saved = HistorySample(time: Date(timeIntervalSince1970: 1_000_000), power: .battery,
+                                  batteryPercent: 80, watts: 12.3, apps: [])
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let loaded = try decoder.decode(HistorySample.self, from: encoder.encode(saved))
+        #expect(loaded.watts == 12.3)
     }
 }

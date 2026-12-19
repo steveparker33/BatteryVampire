@@ -31,6 +31,7 @@ struct HistorySample: Codable {
     let time: Date
     let power: PowerSource
     let batteryPercent: Double?  // nil without a battery (and in samples saved before this was added)
+    var watts: Double? = nil     // whole Mac's power use; nil when unknown (and in older samples)
     let apps: [AppRecord]
 }
 
@@ -116,8 +117,9 @@ final class UsageHistory {
                              energyJoules: usage.energyJoules,
                              state: inFront ? .foreground : .background)
         }
+        let battery = BatteryInfo.read()
         samples.append(HistorySample(time: Date(), power: Self.currentPowerSource(),
-                                     batteryPercent: BatteryInfo.read()?.percent, apps: apps))
+                                     batteryPercent: battery?.percent, watts: battery?.watts, apps: apps))
         removeOldSamples()
         hasUnsavedChanges = true
 
