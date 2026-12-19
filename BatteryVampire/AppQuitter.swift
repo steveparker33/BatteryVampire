@@ -4,7 +4,7 @@ import Darwin
 /// Quits apps safely: only regular user apps, always a normal quit, never a force quit.
 enum AppQuitter {
     /// These have the .regular policy but are part of macOS. Never offer to quit them.
-    private static let protectedBundleIDs: Set<String> = [
+    static let protectedBundleIDs: Set<String> = [
         "com.apple.finder",
         "com.apple.dock",
         "com.apple.systemuiserver",
@@ -19,16 +19,39 @@ enum AppQuitter {
             .first { isSafeToQuit($0) }
     }
 
+    /// The facts about a running app that decide if it may be quit.
+    /// Kept separate from NSRunningApplication so tests can use fake apps.
+    struct Candidate {
+        let bundleID: String?
+        let bundlePath: String?
+        let pid: pid_t
+        let isRegularApp: Bool  // .regular activation policy (has a Dock icon)
+        let isTerminated: Bool
+        let ownerUID: uid_t?    // nil if we can't read it
+    }
+
     static func isSafeToQuit(_ app: NSRunningApplication) -> Bool {
-        guard app.activationPolicy == .regular, !app.isTerminated else { return false }
-        guard app.processIdentifier != getpid() else { return false }  // never Battery Vampire itself
-        guard let bundleID = app.bundleIdentifier,
-              bundleID != Bundle.main.bundleIdentifier,
+        isSafeToQuit(Candidate(bundleID: app.bundleIdentifier,
+                               bundlePath: app.bundleURL?.path,
+                               pid: app.processIdentifier,
+                               isRegularApp: app.activationPolicy == .regular,
+                               isTerminated: app.isTerminated,
+                               ownerUID: ownerUID(of: app.processIdentifier)))
+    }
+
+    /// The safety rules. Pure function: `myPID`, `myBundleID` and `myUID` describe Battery Vampire itself.
+    static func isSafeToQuit(_ app: Candidate, myPID: pid_t = getpid(),
+                             myBundleID: String? = Bundle.main.bundleIdentifier, myUID: uid_t = getuid()) -> Bool {
+        guard app.isRegularApp, !app.isTerminated else { return false }
+        guard app.pid > 1, app.pid != myPID else { return false }  // never launchd, never Battery Vampire itself
+        guard let bundleID = app.bundleID,
+              bundleID != myBundleID,
               !protectedBundleIDs.contains(bundleID) else { return false }
         // Apps inside CoreServices are part of macOS (Finder, loginwindow, …).
-        if let path = app.bundleURL?.path, path.hasPrefix("/System/Library/CoreServices/") { return false }
+        if let path = app.bundlePath, path.hasPrefix("/System/Library/CoreServices/") { return false }
         // Only apps owned by the current user, never root/system.
-        return ownerUID(of: app.processIdentifier) == getuid()
+        guard let owner = app.ownerUID, owner != 0 else { return false }
+        return owner == myUID
     }
 
     /// Asks "Quit Slack?", then asks the app to quit normally (it can still show "Save changes?").

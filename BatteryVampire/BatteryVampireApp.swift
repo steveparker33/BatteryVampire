@@ -6,6 +6,7 @@ struct BatteryVampireApp: App {
         // Load saved history and start tracking the frontmost app, then start measuring.
         UsageHistory.shared.start()
         UsageSampler.shared.start()
+        KnownApps.shared.start()
         MenuBarIcon.shared.update()
     }
 

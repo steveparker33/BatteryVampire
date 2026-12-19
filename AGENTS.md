@@ -31,6 +31,7 @@ Everything runs locally on the Mac. No servers, no tracking, no paid AI. Privacy
   - `UsageHistory.swift` — stores a few hours of samples
   - `Explainer.swift` — turns numbers into plain sentences
   - `AppQuitter.swift` — safe quitting
+  - `KnownApps.swift` + `known-apps.json` — tips for apps known to drain battery (bundled copy + daily download)
 - Unit tests: `BatteryVampireTests/` (Swift Testing). Run with ⌘U in Xcode. Tests use fake data and never quit apps.
 - Testing guide (automated + manual checklists): `TESTING.md`. Update it when features change.
 
@@ -52,10 +53,10 @@ Everything runs locally on the Mac. No servers, no tracking, no paid AI. Privacy
 1. ✅ Setup: Xcode project, menu bar app, opens in Cursor
 2. ✅ Measure per-app energy/CPU every 30–60s; verify against Activity Monitor
 3. ✅ Store a few hours of history
-4. ⏳ UI: menu bar icon, top draining apps, one plain sentence each, Quit button  ← CURRENT STEP
-5. ⏳ Safety rules applied in the UI  ← CURRENT STEP (together with step 4)
-6. Real-world test on battery for ~1 week
-7. "Doctor" part: known-problem-apps JSON (hosted on GitHub) + tips
+4. ✅ UI: menu bar icon, top draining apps, one plain sentence each, Quit button
+5. ✅ Safety rules applied in the UI
+6. Real-world test on battery for ~1 week (done after step 7)
+7. ⏳ "Doctor" part: known-problem-apps JSON (hosted on GitHub) + tips  ← CURRENT STEP
 8. Apple Developer Program, sign + notarize
 9. Distribution: GitHub releases, simple website, Sparkle updates
 10. Launch: Reddit (r/macapps, r/MacOS), Product Hunt, Show HN

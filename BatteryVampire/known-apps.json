@@ -1,0 +1,74 @@
+[
+  {
+    "bundleId": "com.google.Chrome",
+    "name": "Google Chrome",
+    "problem": "Every open tab, video and extension can keep using energy, even in tabs you can't see.",
+    "tip": "Close tabs you don't use, and remove extensions you don't need."
+  },
+  {
+    "bundleId": "com.tinyspeck.slackmacgap",
+    "name": "Slack",
+    "problem": "Slack keeps running and syncing messages in the background, even when you're not using it.",
+    "tip": "Quit Slack when you don't need messages, for example while working on battery."
+  },
+  {
+    "bundleId": "us.zoom.xos",
+    "name": "Zoom",
+    "problem": "Video calls use the camera, microphone and processor a lot, and Zoom keeps running after a call ends.",
+    "tip": "Quit Zoom after calls."
+  },
+  {
+    "bundleId": "com.microsoft.teams2",
+    "name": "Microsoft Teams",
+    "problem": "Teams keeps running in the background, and video meetings use a lot of energy.",
+    "tip": "Quit Teams after meetings if you don't need its messages."
+  },
+  {
+    "bundleId": "com.microsoft.teams",
+    "name": "Microsoft Teams (classic)",
+    "problem": "Teams keeps running in the background, and video meetings use a lot of energy.",
+    "tip": "Quit Teams after meetings if you don't need its messages."
+  },
+  {
+    "bundleId": "com.docker.docker",
+    "name": "Docker Desktop",
+    "problem": "Docker Desktop runs a virtual machine in the background while it is open.",
+    "tip": "Quit Docker Desktop when you're not using containers."
+  },
+  {
+    "bundleId": "com.spotify.client",
+    "name": "Spotify",
+    "problem": "Streaming and downloading music uses energy, and Spotify keeps running after you stop listening.",
+    "tip": "Quit Spotify when you're not listening to music."
+  },
+  {
+    "bundleId": "com.getdropbox.dropbox",
+    "name": "Dropbox",
+    "problem": "Syncing many or large files uses the processor, disk and network.",
+    "tip": "Pause syncing while on battery, or wait to add big files until you're plugged in."
+  },
+  {
+    "bundleId": "com.microsoft.OneDrive",
+    "name": "OneDrive",
+    "problem": "Syncing many or large files uses the processor, disk and network.",
+    "tip": "Pause syncing while on battery, or wait to add big files until you're plugged in."
+  },
+  {
+    "bundleId": "com.microsoft.OneDrive-mac",
+    "name": "OneDrive (App Store)",
+    "problem": "Syncing many or large files uses the processor, disk and network.",
+    "tip": "Pause syncing while on battery, or wait to add big files until you're plugged in."
+  },
+  {
+    "bundleId": "com.hnc.Discord",
+    "name": "Discord",
+    "problem": "Discord keeps running in the background, and voice chats and animations use energy.",
+    "tip": "Quit Discord when you're not chatting. Closing its window doesn't quit it."
+  },
+  {
+    "bundleId": "electron",
+    "name": "Electron apps",
+    "problem": "This app is built with Electron, so it runs its own copy of a web browser inside.",
+    "tip": "Quit it when you're not using it. Closing its window often keeps it running."
+  }
+]

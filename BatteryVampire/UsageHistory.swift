@@ -54,7 +54,7 @@ final class UsageHistory {
 
     private(set) var samples: [HistorySample] = []
 
-    private let keepDuration: TimeInterval = 6 * 60 * 60
+    static let keepDuration: TimeInterval = 6 * 60 * 60
     private let saveInterval: TimeInterval = 5 * 60  // write to disk at most every 5 minutes
     private var lastSaveTime = Date()
     private var hasUnsavedChanges = false
@@ -190,6 +190,22 @@ final class UsageHistory {
         return foundPair ? drop : nil
     }
 
+    /// Battery % lost per hour while on battery, or nil with less than `minMinutes` on battery.
+    /// Gaps longer than 3 minutes between samples (for example sleep) are skipped.
+    static func drainRate(in samples: [HistorySample], minMinutes: Double) -> Double? {
+        var drop: Double = 0
+        var seconds: TimeInterval = 0
+        for (old, new) in zip(samples, samples.dropFirst()) {
+            let gap = new.time.timeIntervalSince(old.time)
+            guard gap > 0, gap <= 3 * 60, old.power == .battery, new.power == .battery,
+                  let oldPercent = old.batteryPercent, let newPercent = new.batteryPercent else { continue }
+            drop += max(0, oldPercent - newPercent)
+            seconds += gap
+        }
+        guard seconds > 0, seconds >= minMinutes * 60 else { return nil }
+        return drop / seconds * 60 * 60
+    }
+
     /// Energy (J) used by all measured apps together in the last `hours`.
     func totalAppEnergy(lastHours hours: Double) -> Double {
         samples(lastHours: hours).reduce(0) { total, sample in
@@ -214,8 +230,13 @@ final class UsageHistory {
     }
 
     private func removeOldSamples() {
-        let cutoff = Date().addingTimeInterval(-keepDuration)
-        samples.removeAll { $0.time < cutoff }
+        samples = Self.removingOld(samples, now: Date())
+    }
+
+    /// Keeps only samples from the last 6 hours. Pure function, so it can be tested.
+    static func removingOld(_ samples: [HistorySample], now: Date) -> [HistorySample] {
+        let cutoff = now.addingTimeInterval(-keepDuration)
+        return samples.filter { $0.time >= cutoff }
     }
 
     /// Test output for the Xcode console.

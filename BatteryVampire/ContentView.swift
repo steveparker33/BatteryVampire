@@ -7,6 +7,7 @@ private struct VampireRow: Identifiable {
     let id: String
     let name: String
     let sentence: String
+    let tip: String?
     let icon: NSImage
     let runningApp: NSRunningApplication?  // nil = no Quit button
 }
@@ -17,6 +18,7 @@ struct ContentView: View {
     @State private var isCollecting = true
     @State private var hasBattery = true
     @State private var dropText: String?
+    @State private var batteryTip: String?
     @State private var updatedText = ""
 
     var body: some View {
@@ -35,6 +37,9 @@ struct ContentView: View {
 
             if let dropText {
                 Text(dropText).font(.callout).foregroundStyle(.secondary)
+            }
+            if let batteryTip {
+                tipView(batteryTip)
             }
 
             Divider()
@@ -89,6 +94,9 @@ struct ContentView: View {
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+                if let tip = row.tip {
+                    tipView(tip)
+                }
             }
             Spacer(minLength: 0)
             if let app = row.runningApp {
@@ -100,6 +108,14 @@ struct ContentView: View {
         }
     }
 
+    /// Small grey tip text with a light bulb.
+    private func tipView(_ text: String) -> some View {
+        Label(text, systemImage: "lightbulb")
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
     // MARK: - Data
 
     private func refresh() {
@@ -109,12 +125,15 @@ struct ContentView: View {
         let samples = history.samples(lastHours: hours)
         hasBattery = battery != nil
         isCollecting = samples.count < Thresholds.minimumSamples
+        KnownApps.shared.updateIfNeeded()  // downloads at most once per day
 
         // Only while on battery: how much the battery really went down.
         if let battery, !battery.isPluggedIn, let drop = UsageHistory.batteryDrop(in: samples) {
             dropText = Self.dropText(drop: drop, hours: hours)
+            batteryTip = Explainer.batteryTip(history: history.samples)
         } else {
             dropText = nil
+            batteryTip = nil
         }
 
         let apps = UsageHistory.summarize(samples, fullBatteryJoules: fullBatteryJoules)
@@ -123,6 +142,8 @@ struct ContentView: View {
                        name: app.name,
                        sentence: Explainer.sentence(for: app, lastHours: hours,
                                                     fullBatteryJoules: fullBatteryJoules, samples: samples),
+                       tip: Explainer.tip(for: app, knownApp: KnownApps.shared.entry(for: app.bundleID),
+                                          history: history.samples, fullBatteryJoules: fullBatteryJoules),
                        icon: Self.icon(for: app),
                        runningApp: AppQuitter.quittableApp(bundleID: app.bundleID))
         }

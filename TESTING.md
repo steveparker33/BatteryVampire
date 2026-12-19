@@ -25,17 +25,21 @@ checked by hand, and ideas to improve testing later. Keep it updated when featur
 |---|---|
 | `BatteryInfo.read()` (IOKit) | `BatteryInfo.parse(_:)` |
 | `UsageHistory.topApps(lastHours:)` | `UsageHistory.summarize(_:fullBatteryJoules:)` |
-| `UsageHistory.batteryDrop(lastHours:)` | `UsageHistory.batteryDrop(in:)` |
+| `UsageHistory.batteryDrop(lastHours:)` | `UsageHistory.batteryDrop(in:)`, `UsageHistory.drainRate(in:minMinutes:)` |
+| `UsageHistory.removeOldSamples()` | `UsageHistory.removingOld(_:now:)` |
 | `MenuBarIcon.update()` | `MenuBarIcon.shouldWarn(_:)` |
 | `ContentView.refresh()` | `ContentView.appsToShow(_:)`, `dropText(drop:hours:)`, `updatedText(since:now:)` |
 | — | `Explainer.sentence(...)`, `Explainer.percentText(_:)` |
+| — | `Explainer.tip(...)`, `Explainer.idleTip(...)`, `Explainer.batteryTip(history:)` |
+| `AppQuitter.isSafeToQuit(NSRunningApplication)` | `AppQuitter.isSafeToQuit(Candidate, myPID:myBundleID:myUID:)` |
+| `KnownApps.start()`, download, Electron check | `KnownApps.parse(_:)`, `firstValidList(_:)`, `match(...)`, `shouldCheck(...)` |
 
 - Fake data helpers are in `TestHelpers.swift`. The pretend battery holds **100 Wh**, so
   **1% of battery = 3600 J**, which makes the numbers easy to check.
 - Tests read limits from `Thresholds.swift` (not hard-coded numbers), so tuning a
   threshold should not break them.
 
-## Automated tests (32 tests)
+## Automated tests (61 tests)
 
 ### `BatteryInfoTests.swift` — reading the battery
 - Apple Silicon format: `MaxCapacity` is 100 (a percent), real mAh is in `BatteryData.AppleRawMaxCapacity`.
@@ -53,6 +57,7 @@ checked by hand, and ideas to improve testing later. Keep it updated when featur
 - Battery drop: adds up drops between battery samples; **ignores time on the charger**; never negative;
   `nil` without battery samples or with old samples that have no battery %.
 - Old `history.json` files (without `batteryPercent`) still load.
+- Samples older than 6 hours are deleted; newer ones are kept.
 
 ### `ExplainerTests.swift` — sentences
 - `percentText`: "less than 1%", "about 1%", "about 4%", rounding.
@@ -76,10 +81,35 @@ checked by hand, and ideas to improve testing later. Keep it updated when featur
 - Every app running right now that we *would* offer to quit is a regular user app
   (not PID 1, not in `/System/Library/CoreServices`, not us).
 - Background-only processes are never quittable.
+- **Same rules with fake apps** (`AppQuitter.Candidate`): a normal user app *does* get a Quit button
+  (so the rules are not just "always no"); Battery Vampire (same bundle ID or same PID), Finder, Dock,
+  SystemUIServer, Control Center, loginwindow, apps in CoreServices, apps owned by root or another
+  user, PID 1, background-only, already-quit and unnamed apps never do.
+
+### `KnownAppsTests.swift` — known problem apps list (fake JSON, never downloads)
+- Valid JSON loads.
+- Invalid JSON returns "no list" without crashing: empty text, not JSON, cut-off JSON, missing fields,
+  not a list, an empty list `[]`, random bytes.
+- Entries without a bundle ID or tip are skipped.
+- Fallback order: downloaded copy → bundled copy → no tips (never a crash).
+- Matching by bundle ID (upper/lower case doesn't matter); unknown apps get nothing.
+- The general `electron` entry is used only for Electron apps that have no entry of their own.
+- Download check: at most once per day (also checks again if the clock went backwards).
+- The real `known-apps.json` inside the app is valid, has 10+ apps, unique bundle IDs and an `electron` entry.
+
+### `TipsTests.swift` — smart tips
+- "You haven't used Slack for 2 hours, but it's still using energy." / "…for an hour…".
+- No idle tip when: used less than an hour ago, energy is tiny, the app was quit, no battery, no history.
+- Never in front during the saved history → counts from the first sample.
+- Max one tip: the known-app tip comes first, then the smart tip, otherwise no tip.
+- "Your battery is dropping faster than usual right now.": shown at 30%/hour after 6%/hour; NOT shown
+  at a steady speed, while charging, with less than ~1 hour of history, or when the drop is tiny.
+- Drain speed (% per hour) skips long gaps between samples (sleep).
 
 ### Was it proven that the tests can fail?
 Yes. Once, the word "about" was changed to "around" on purpose: 5 tests failed, as expected.
-Do this kind of check again when adding important tests.
+In step 7, root-owned apps were made quittable and an empty `[]` list was accepted on purpose:
+exactly the 2 matching tests failed. Do this kind of check again when adding important tests.
 
 ## Manual tests (not automated)
 
@@ -145,7 +175,41 @@ Run these before each release, and after changing the UI, the sampler or the qui
 ### 9. Real-world test (Plan step 6)
 - [ ] Use the app on battery for about a week of normal work.
 - [ ] Write down: wrong or confusing sentences, apps that should (or shouldn't) be listed,
-      false warning icons, crashes. Then tune `Thresholds.swift`.
+      false warning icons, wrong or annoying tips, crashes. Then tune `Thresholds.swift`.
+
+### 10. Tips and the known-apps list (Plan step 7)
+**Automated first:** press **⌘U**. All 61 tests must pass. For step 7 this runs `KnownAppsTests`
+(JSON loading, fallback, matching, once-per-day check), `TipsTests` (idle tip, battery tip, one tip per
+app), the fake-app safety tests in `AppQuitterTests` and the 6-hour cleanup test in `UsageHistoryTests`.
+All of them use fake data: no download, no real history file, no apps quit.
+
+Tips are small grey text with a light bulb icon under the app's sentence. Max one tip per app.
+- [ ] Console at launch says "12 known apps loaded" (the bundled list).
+- [ ] Known app: play a heavy video in Chrome until it's listed → tip "Close tabs you don't use…".
+- [ ] Electron app without its own entry (e.g. Cursor or VS Code) is listed → tip "Quit it when you're
+      not using it…". Safari, Notes or other non-Electron apps not in the list → no known-app tip.
+- [ ] Idle tip: leave an app that is NOT in the list working in the background for over an hour
+      (e.g. a video in Safari behind other windows) → "You haven't used Safari for an hour, but it's
+      still using energy." Bring it to the front and reopen the popup → the tip is gone.
+- [ ] Battery tip: on battery, work lightly for an hour, then do something heavy for 20 minutes
+      (e.g. 4K video + Xcode build) → "Your battery is dropping faster than usual right now." under
+      the "Battery dropped" line. Plug in the charger → it's gone.
+- [ ] Long tips wrap nicely and look fine in Light and Dark mode.
+
+**JSON fallback** (the cached copy is `~/Library/Application Support/BatteryVampire/known-apps.json`):
+- [ ] Broken cache: create that file with the text `broken`, restart the app → console still says
+      "12 known apps loaded" and tips still show (bundled copy used). No crash.
+- [ ] Valid cache wins: copy `known-apps.json` there and change Chrome's tip text, restart → the popup
+      shows your changed text. Delete the file afterwards.
+- [ ] Download is OFF while `KnownApps.updateURL` is `nil`: no "downloaded"/"could not download" lines.
+
+**Download** (only after setting `KnownApps.updateURL` in `KnownApps.swift`):
+- [ ] Run `defaults delete com.alon.BatteryVampire knownAppsLastCheck`, start the app → console says
+      "downloaded known-apps list (N apps)" and the cache file appears.
+- [ ] Close and reopen the popup several times → no new download the same day.
+- [ ] Set the URL to a file that doesn't exist (or turn off Wi-Fi), delete `knownAppsLastCheck`, start →
+      "could not download" or "invalid", tips still show, no crash.
+- [ ] Put invalid JSON at the URL → "downloaded known-apps list is invalid, keeping the current one".
 
 ## Known gaps / ideas to improve testing
 - **UI tests (XCUITest)** for the popup: hard with menu bar apps (the menu bar item is hard to click
@@ -158,7 +222,9 @@ Run these before each release, and after changing the UI, the sampler or the qui
   difference math (new total − old total, reused PIDs, helper grouping) into pure functions and test them.
 - **Frontmost tracking tests:** foreground/background time in `UsageHistory` uses NSWorkspace
   notifications. Could inject a clock and fake "app activated" events.
-- **Save/load tests:** test `history.json` saving and the 6-hour cleanup using a temporary file path
-  instead of the real Application Support file.
+- **Save/load tests:** test `history.json` and `known-apps.json` saving and loading using a temporary
+  file path instead of the real Application Support file. (The 6-hour cleanup rule itself is tested.)
+- **Download tests:** `KnownApps` downloads with `URLSession`. Could hide it behind a small protocol and
+  test "server error", "too big" and "invalid JSON" with a fake downloader.
 - **Performance check:** measure that one sample takes only a few milliseconds even with many processes.
 - **CI:** run `xcodebuild test` automatically on GitHub Actions for every push (needs a macOS runner).

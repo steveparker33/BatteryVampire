@@ -64,6 +64,16 @@ struct UsageHistoryTests {
         #expect(UsageHistory.batteryDrop(in: oldSamples) == nil)
     }
 
+    @Test func samplesOlderThanSixHoursAreDeleted() {
+        let now = Date(timeIntervalSince1970: 1_000_000)
+        func at(minutesAgo: Double) -> HistorySample {
+            HistorySample(time: now.addingTimeInterval(-minutesAgo * 60), power: .battery, batteryPercent: nil, apps: [])
+        }
+        let samples = [at(minutesAgo: 7 * 60), at(minutesAgo: 6 * 60 + 1), at(minutesAgo: 6 * 60 - 1), at(minutesAgo: 0)]
+        let kept = UsageHistory.removingOld(samples, now: now)
+        #expect(kept.map(\.time) == [samples[2].time, samples[3].time])
+    }
+
     /// History files saved before "batteryPercent" existed must still load.
     @Test func oldHistoryFileStillLoads() throws {
         let json = #"[{"time":"2026-12-19T15:00:00Z","power":"battery","apps":[]}]"#

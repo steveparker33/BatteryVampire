@@ -26,4 +26,18 @@ enum Thresholds {
 
     /// Maximum number of apps in the popup list.
     static let maxAppsShown = 5
+
+    /// Tip "You haven't used Slack for 2 hours, but it's still using energy.": the app was not in front
+    /// for at least this many minutes, and used at least this much battery (%) in the last hour.
+    static let idleTipMinutes: Double = 60
+    static let idleTipMinBatteryPercent: Double = 0.5
+
+    /// Tip "Your battery is dropping faster than usual right now.": the battery drop (% per hour) in the
+    /// last `fastDrainRecentMinutes` is at least `fastDrainFactor` times the drop before that,
+    /// and at least `fastDrainMinPercentPerHour`.
+    static let fastDrainRecentMinutes: Double = 20
+    static let fastDrainMinRecentOnBatteryMinutes: Double = 15  // need this much time on battery in the recent part
+    static let fastDrainMinUsualOnBatteryMinutes: Double = 60   // and this much before it, to know what's "usual"
+    static let fastDrainFactor: Double = 1.5
+    static let fastDrainMinPercentPerHour: Double = 10
 }
