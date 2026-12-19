@@ -30,6 +30,7 @@ struct AppRecord: Codable {
 struct HistorySample: Codable {
     let time: Date
     let power: PowerSource
+    let batteryPercent: Double?  // nil without a battery (and in samples saved before this was added)
     let apps: [AppRecord]
 }
 
@@ -39,8 +40,12 @@ struct AppSummary {
     let bundleID: String?
     let energyJoules: Double
     let cpuSeconds: Double
-    let energyShare: Double      // % of all apps' energy in the range
+    let batteryPercent: Double   // app energy / full battery energy * 100 (0 without a battery)
     let backgroundShare: Double  // % of this app's energy used while in the background
+    let chargingShare: Double    // % of this app's energy used while plugged in
+
+    /// Battery % used while in the background.
+    var backgroundBatteryPercent: Double { batteryPercent * backgroundShare / 100 }
 }
 
 /// Keeps the last 6 hours of samples in memory and in a small JSON file.
@@ -111,7 +116,8 @@ final class UsageHistory {
                              energyJoules: usage.energyJoules,
                              state: inFront ? .foreground : .background)
         }
-        samples.append(HistorySample(time: Date(), power: Self.currentPowerSource(), apps: apps))
+        samples.append(HistorySample(time: Date(), power: Self.currentPowerSource(),
+                                     batteryPercent: BatteryInfo.read()?.percent, apps: apps))
         removeOldSamples()
         hasUnsavedChanges = true
 
@@ -120,26 +126,31 @@ final class UsageHistory {
         }
 
         printSummary()
+        MenuBarIcon.shared.update()
     }
 
     // MARK: - Functions for the UI
 
     /// Apps sorted by energy used in the last `hours`, biggest first.
     func topApps(lastHours hours: Double) -> [AppSummary] {
-        var total: Double = 0
-        var byApp: [String: (name: String, bundleID: String?, weight: Double, energy: Double,
-                             cpu: Double, background: Double)] = [:]
+        Self.summarize(samples(lastHours: hours), fullBatteryJoules: BatteryInfo.read()?.fullEnergyJoules ?? 0)
+    }
 
-        for sample in samples(lastHours: hours) {
+    /// Adds up each app over `samples`. Pure function, so it can be tested with fake samples.
+    static func summarize(_ samples: [HistorySample], fullBatteryJoules: Double) -> [AppSummary] {
+        var byApp: [String: (name: String, bundleID: String?, weight: Double, energy: Double,
+                             cpu: Double, background: Double, charging: Double)] = [:]
+
+        for sample in samples {
             for app in sample.apps {
                 let key = app.bundleID ?? app.name
-                var entry = byApp[key] ?? (app.name, app.bundleID, 0, 0, 0, 0)
+                var entry = byApp[key] ?? (app.name, app.bundleID, 0, 0, 0, 0, 0)
                 entry.weight += app.weight
                 entry.energy += app.energyJoules ?? 0
                 entry.cpu += app.cpuSeconds
                 if app.state == .background { entry.background += app.weight }
+                if sample.power == .charging { entry.charging += app.weight }
                 byApp[key] = entry
-                total += app.weight
             }
         }
 
@@ -149,15 +160,41 @@ final class UsageHistory {
                            bundleID: entry.bundleID,
                            energyJoules: entry.energy,
                            cpuSeconds: entry.cpu,
-                           energyShare: total > 0 ? entry.weight / total * 100 : 0,
-                           backgroundShare: entry.weight > 0 ? entry.background / entry.weight * 100 : 0)
+                           batteryPercent: fullBatteryJoules > 0 ? entry.energy / fullBatteryJoules * 100 : 0,
+                           backgroundShare: entry.weight > 0 ? entry.background / entry.weight * 100 : 0,
+                           chargingShare: entry.weight > 0 ? entry.charging / entry.weight * 100 : 0)
             }
-            .sorted { $0.energyShare > $1.energyShare }
+            .sorted { ($0.energyJoules, $0.cpuSeconds) > ($1.energyJoules, $1.cpuSeconds) }
     }
 
-    /// % of all apps' energy that this app used in the last `hours`. `app` is a bundle ID or name.
-    func energyShare(_ app: String, lastHours hours: Double) -> Double {
-        summary(for: app, lastHours: hours)?.energyShare ?? 0
+    /// Real battery % this app used in the last `hours`. `app` is a bundle ID or name.
+    func batteryPercent(_ app: String, lastHours hours: Double) -> Double {
+        summary(for: app, lastHours: hours)?.batteryPercent ?? 0
+    }
+
+    /// How many battery % really went down in the last `hours`, counting only time on battery.
+    /// nil when there are not at least two samples on battery.
+    func batteryDrop(lastHours hours: Double) -> Double? {
+        Self.batteryDrop(in: samples(lastHours: hours))
+    }
+
+    static func batteryDrop(in recent: [HistorySample]) -> Double? {
+        var drop: Double = 0
+        var foundPair = false
+        for (old, new) in zip(recent, recent.dropFirst()) {
+            guard old.power == .battery, new.power == .battery,
+                  let oldPercent = old.batteryPercent, let newPercent = new.batteryPercent else { continue }
+            drop += max(0, oldPercent - newPercent)
+            foundPair = true
+        }
+        return foundPair ? drop : nil
+    }
+
+    /// Energy (J) used by all measured apps together in the last `hours`.
+    func totalAppEnergy(lastHours hours: Double) -> Double {
+        samples(lastHours: hours).reduce(0) { total, sample in
+            total + sample.apps.reduce(0) { $0 + ($1.energyJoules ?? 0) }
+        }
     }
 
     /// % of this app's own energy that was used while it was in the background.
@@ -171,7 +208,7 @@ final class UsageHistory {
         topApps(lastHours: hours).first { $0.bundleID == app || $0.name == app }
     }
 
-    private func samples(lastHours hours: Double) -> [HistorySample] {
+    func samples(lastHours hours: Double) -> [HistorySample] {
         let cutoff = Date().addingTimeInterval(-hours * 60 * 60)
         return samples.filter { $0.time >= cutoff }
     }
@@ -184,10 +221,25 @@ final class UsageHistory {
     /// Test output for the Xcode console.
     private func printSummary() {
         for app in topApps(lastHours: 1).prefix(3) {
-            let share = String(format: "%.0f", app.energyShare)
+            let battery = String(format: "%.2f", app.batteryPercent)
             let background = String(format: "%.0f", app.backgroundShare)
-            print("Last 1h: \(app.name) \(share)% of energy (\(background)% in background)")
+            print("Last 1h: \(app.name) \(battery)% of battery (\(background)% in background)")
         }
+
+        // Sanity check: apps' energy vs. the real battery drop.
+        // App energy is usually LOWER, because the screen and macOS itself also use power.
+        guard let battery = BatteryInfo.read() else {
+            print("Sanity check: no battery found")
+            return
+        }
+        let appJoules = totalAppEnergy(lastHours: 1)
+        let appPercent = appJoules / battery.fullEnergyJoules * 100
+        let drop = batteryDrop(lastHours: 1).map { String(format: "%.1f%%", $0) } ?? "n/a (not on battery)"
+        print(String(format: "Sanity check: full battery %.1f Wh (%.0f mAh, %.2f V), now %.1f%%%@",
+                     battery.fullEnergyWh, battery.fullCapacityMAh, battery.voltageMV / 1000,
+                     battery.percent, battery.isPluggedIn ? ", plugged in" : ""))
+        print(String(format: "Sanity check: last 1h, apps used %.2f Wh = %.1f%% of battery; real drop %@",
+                     appJoules / 3600, appPercent, drop))
     }
 
     // MARK: - Frontmost app
