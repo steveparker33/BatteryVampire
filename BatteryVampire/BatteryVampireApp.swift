@@ -3,7 +3,8 @@ import SwiftUI
 @main
 struct BatteryVampireApp: App {
     init() {
-        // Start measuring app energy/CPU as soon as the app launches.
+        // Load saved history and start tracking the frontmost app, then start measuring.
+        UsageHistory.shared.start()
         UsageSampler.shared.start()
     }
 

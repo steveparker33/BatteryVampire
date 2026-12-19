@@ -11,7 +11,9 @@ private struct ProcessReading {
 /// How much one app (main process + its helpers) used between two samples.
 struct AppUsage {
     let name: String
+    let bundleID: String?
     let pid: pid_t
+    let cpuSeconds: Double
     let cpuPercent: Double     // 100% = one full CPU core, like Activity Monitor
     let energyJoules: Double?
 }
@@ -115,14 +117,18 @@ final class UsageSampler {
 
         latest = cpuByApp.keys.compactMap { pid -> AppUsage? in
             guard let app = appsByPid[pid] else { return nil }
-            let cpu = Double(cpuByApp[pid] ?? 0) / Double(elapsedNanoseconds) * 100
+            let cpuNanoseconds = Double(cpuByApp[pid] ?? 0)
+            let cpu = cpuNanoseconds / Double(elapsedNanoseconds) * 100
             let energy = supportsV6 ? Double(energyByApp[pid] ?? 0) / 1_000_000_000 : nil
             let name = app.localizedName ?? app.bundleIdentifier ?? "pid \(pid)"
-            return AppUsage(name: name, pid: pid, cpuPercent: cpu, energyJoules: energy)
+            return AppUsage(name: name, bundleID: app.bundleIdentifier, pid: pid,
+                            cpuSeconds: cpuNanoseconds / 1_000_000_000, cpuPercent: cpu, energyJoules: energy)
         }
         .sorted { ($0.energyJoules ?? $0.cpuPercent) > ($1.energyJoules ?? $1.cpuPercent) }
 
-        printTopApps(seconds: Double(elapsedNanoseconds) / 1_000_000_000)
+        let seconds = Double(elapsedNanoseconds) / 1_000_000_000
+        printTopApps(seconds: seconds)
+        UsageHistory.shared.record(latest, intervalSeconds: seconds)
     }
 
     private func printTopApps(seconds: Double) {

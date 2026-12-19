@@ -48,8 +48,8 @@ Everything runs locally on the Mac. No servers, no tracking, no paid AI. Privacy
 
 ## Plan (one step at a time)
 1. ✅ Setup: Xcode project, menu bar app, opens in Cursor
-2. ⏳ Measure per-app energy/CPU every 30–60s; verify against Activity Monitor  ← CURRENT STEP
-3. Store a few hours of history
+2. ✅ Measure per-app energy/CPU every 30–60s; verify against Activity Monitor
+3. ⏳ Store a few hours of history  ← CURRENT STEP
 4. UI: menu bar icon, top draining apps, one plain sentence each, Quit button
 5. Safety rules applied in the UI
 6. Real-world test on battery for ~1 week
